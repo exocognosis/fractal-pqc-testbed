@@ -28,5 +28,9 @@ clap = { version = "4.6", features = ["derive"] }
 criterion = "0.8.2"
 proptest = "1.12"
 
+[[bench]]
+name = "crypto_bench"
+harness = false
+
 [profile.release]
 debug = false
