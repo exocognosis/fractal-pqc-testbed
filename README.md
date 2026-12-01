@@ -1,72 +1,125 @@
-# fractal-pqc-testbed
+<div align="center">
 
-> ⚠️ **EXPERIMENTAL CRYPTANALYTIC TESTBED — NOT FOR PRODUCTION USE.**
-> This repository studies whether *non-algebraic, chaos-based* hardness assumptions can be stated precisely enough to attack and measure. It makes **no security claims**. The included public-key KEM is **deliberately broken** and kept as a negative control.
+# 🌀 fractal-pqc-testbed
 
-A memory-safe (`#![forbid(unsafe_code)]`), integer-only Rust prototype of:
+### Can chaos, fractals and self-similar groups carry public-key cryptography?
+#### A memory-safe Rust laboratory that builds these ideas exactly, then tries to break them.
 
-* a keyed **discrete generalized Baker's map / IFS** permutation on the extension-field vector space $\mathbb{F}_{2^4}^{128}$ (a 512-bit state; $\mathbb{F}_{2^4}=\mathbb{F}_2[x]/(x^4+x^3+x^2+x+1)$, with software CLMUL + reduction) and an exact trapdoor inverse;
-* a **SHAKE256 keyed trajectory commitment chain** that authenticates the whole orbit;
-* a **symmetric authenticated encryption** baseline built from both;
-* a **Chebyshev-over-$\mathbb{F}_p$ commuting-map KEM** with a Fujisaki–Okamoto transform and implicit rejection. It is **broken** (Pohlig–Hellman/Shor) and exists to exercise the KEM plumbing and to illustrate the abelian hidden-subgroup failure mode;
-* a **self-similar group KEM** (Basilica group via Mealy automata / wreath recursion, constant-time depth-12 tree portraits, Anshel–Anshel–Goldfeld commutator exchange, deterministic FO transform with zero decryption failures). Its security is **unproven and suspect** (doc 04 §5);
-* a **statistical evaluation suite**: SAC/avalanche, BIC, entropy, a discrete Lyapunov estimate, reduced-space cycle structure, and a sponge-ablation study.
+[![CI](https://github.com/exocognosis/fractal-pqc-testbed/actions/workflows/ci.yml/badge.svg)](https://github.com/exocognosis/fractal-pqc-testbed/actions/workflows/ci.yml)
+![Rust](https://img.shields.io/badge/rust-stable-orange?logo=rust)
+![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success)
+![no floats in core](https://img.shields.io/badge/floating%20point-banned%20in%20core-blueviolet)
+![status](https://img.shields.io/badge/status-research%20only-red)
 
-## Documentation
+</div>
 
-| Doc | Contents |
+---
+
+Chaos-based and "fractal" cryptography has a seductive pitch: stretching and folding mixes bits the way a baker kneads dough, self-similar structure looks endlessly complex, and none of it is a lattice. It also has a long history of broken ciphers. Floating-point orbits collapse onto short cycles, "chaotic" layers turn out to be linear, and elegant trapdoors reduce to problems that Shor's algorithm or a textbook attack solves.
+
+**This repository takes those ideas seriously enough to falsify them.** Every construction is implemented *exactly*: integer and finite-field arithmetic only, bijections with provable inverses, constant-time code paths, and zero decryption failures. Each one then faces a measurement suite designed to expose its weaknesses. Positive results are reported as weak evidence; negative results are reported as findings.
+
+> ⚠️ **Research testbed. Not for production. No security claims.** One of the KEMs is *deliberately* broken and kept as a negative control. For real systems use ML-KEM (FIPS 203), ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).
+
+## 🔬 Three experiments in one crate
+
+| | Experiment | Math | Verdict |
+|---|---|---|---|
+| 🥐 | **Discrete Baker's map cipher** | Generalized Baker's map / IFS on $\mathbb{F}_{2^4}^{128}$, with $\mathbb{F}_{2^4}=\mathbb{F}_2[x]/(x^4+x^3+x^2+x+1)$, an S-box layer, a coupled-lattice chain and a SHAKE256 trajectory commitment | Exact and fast-diffusing, but the "chaos" layers are GF(2)-linear. The trapdoor is **symmetric only** |
+| 🔁 | **Commuting-map KEM** | Chebyshev polynomials $T_a(T_b(x)) = T_{ab}(x)$ over $\mathbb{F}_p$, wrapped in a Fujisaki–Okamoto transform | **Broken on purpose.** It is an abelian discrete log: Pohlig–Hellman breaks it classically and Shor breaks it quantumly |
+| 🌳 | **Self-similar group KEM** | Basilica group $\mathrm{IMG}(z^2-1)$ built from Mealy automata, wreath recursion $g=(g_0,g_1)\sigma$, AAG commutator exchange on canonical tree portraits | Zero-failure and constant-time, but security is **unproven and suspect**: the truncation is a finite 2-group |
+
+```mermaid
+flowchart LR
+    subgraph Chaos["🥐 Chaotic dynamics"]
+        B["Baker's map<br/>stretch &amp; fold"] --> S["F₁₆ S-box<br/>(x+a)⁻¹·c"] --> C["Coupled lattice<br/>chain"]
+    end
+    subgraph Groups["🌳 Self-similar groups"]
+        M["Mealy automata<br/>a=(1,b), b=(1,a)σ"] --> P["Tree portraits<br/>depth 12"] --> X["Commutator<br/>[X,Y]"]
+    end
+    Chaos --> H["SHAKE256 commitment<br/>+ FO transform"]
+    Groups --> H
+    H --> K["KEM / AEAD"]
+    K --> A["📊 Cryptanalysis suite<br/>SAC · BIC · Lyapunov · cycles<br/>Schreier graphs · length attacks"]
+```
+
+## ✨ Highlights
+
+- **Fractal Schreier graphs, measured.** The Grigorchuk group's level-$k$ Schreier graph is a path of $2^k$ vertices, and Basilica's is a Julia-set-like graph with diameter growing as $\approx 2^{k/2}$. Their spectral gaps fall to 0, so neither family is an expander, exactly as amenability predicts.
+- **Cycle collapse, demonstrated.** A 16-bit fixed-point logistic map collapses 65,536 states onto a **225-point attractor**. The toy bijection keeps random-permutation cycle statistics.
+- **"How much is really chaos?"** An ablation removes the sponge layer and isolates the Baker / $\mathbb{F}_{16}$ dynamics. Full avalanche still arrives within 4 rounds, which is why the avalanche criterion is treated as *necessary, not sufficient*.
+- **Length-based attacks on tree automorphisms.** A greedy Myasnikov–Ushakov-style reducer recovers 100% of 1-letter conjugators and 0% at length ≥ 16. The canonical portraits hide word length.
+- **Hygiene throughout.** `#![forbid(unsafe_code)]`, `zeroize` on every secret, `subtle` for comparisons and selections, branch-free field and tree arithmetic, known-answer vectors, and proptest-checked invertibility.
+
+## 🚀 Quick start
+
+```bash
+git clone https://github.com/exocognosis/fractal-pqc-testbed && cd fractal-pqc-testbed
+cargo run --release --bin fractal_cli -- demo      # keygen → encrypt → tamper test → decrypt
+cargo run --release --bin fractal_cli -- analyze   # 10,000-trial diffusion / cycle-structure report
+cargo test --release --test schreier_proof -- --nocapture   # Schreier graphs & length attacks
+cargo run --release --example group_kem            # self-similar group KEM round trip
+cargo bench                                        # Criterion benchmarks
+```
+
+Use the self-similar group KEM as a library:
+
+```rust
+use fractal_pqc_testbed::kem_scheme::{keygen, encapsulate, decapsulate};
+use rand_core::OsRng;
+
+let (pk, sk) = keygen(&mut OsRng);
+let (ct, ss_sender) = encapsulate(&pk, &[42u8; 32]);  // deterministic FO encapsulation
+let ss_receiver = decapsulate(&sk, &pk, &ct);         // exact: never fails on valid input
+assert_eq!(ss_sender.0, ss_receiver.0);
+```
+
+## 📚 Documentation
+
+| Doc | What's inside |
 |---|---|
-| [`docs/01_HARD_PROBLEM.md`](docs/01_HARD_PROBLEM.md) | The PDCTI problem, the round function, IND-CPA/INT-CTXT and FO IND-CCA2 games, asymmetric trapdoor candidates, and why they fail or remain open |
-| [`docs/02_PROTOCOL_SPEC.md`](docs/02_PROTOCOL_SPEC.md) | Byte-level `KeyGen` / `Encrypt` / `Decrypt` / `Encaps` / `Decaps` / `VerifyChain`, plus KAT vectors |
-| [`docs/03_CRYPTANALYSIS_FRAMEWORK.md`](docs/03_CRYPTANALYSIS_FRAMEWORK.md) | Metrics, ablation, toy cycle analysis, Grover / Simon (Kuwakado–Morii) / Shor attack surface |
-| [`docs/04_GROUP_THEORETIC_KEM.md`](docs/04_GROUP_THEORETIC_KEM.md) | Self-similar groups, portraits, the AAG trapdoor, the FO KEM, threat analysis, Schreier-graph and length-attack results |
+| [`01_HARD_PROBLEM.md`](docs/01_HARD_PROBLEM.md) | The PDCTI problem, the round function, IND-CPA / INT-CTXT / FO IND-CCA2 games, and why chaotic trapdoors fail or stay open |
+| [`02_PROTOCOL_SPEC.md`](docs/02_PROTOCOL_SPEC.md) | Byte-level algorithms, $\mathbb{F}_{2^4}$ CLMUL arithmetic, and KAT vectors |
+| [`03_CRYPTANALYSIS_FRAMEWORK.md`](docs/03_CRYPTANALYSIS_FRAMEWORK.md) | SAC/BIC, Lyapunov estimates, ablation, toy cycle analysis, and the Grover / Simon / Shor attack surface |
+| [`04_GROUP_THEORETIC_KEM.md`](docs/04_GROUP_THEORETIC_KEM.md) | Wreath recursion, constant-time portraits, the AAG trapdoor, the threat model, Schreier-graph data |
 
-## Honest summary of findings
+## 🧭 Honest summary of findings
 
-1. **Exact invertibility.** $F_K^{-R}(F_K^R(x)) = x$ for every key and state. This is checked by 1,000-case proptests in both directions, and floating point is banned from the core by a test.
-2. **Diffusion is fast, and it is mostly not "chaos".** Full avalanche (0.500) is reached at $r=2$. The Baker layer, $\mathbb{F}_{2^4}$ constant multiplication and the XOR coupling chain are all GF(2)-linear. Nonlinearity comes only from the $\mathbb{F}_{2^4}$ inversion S-box (degree 3, differential uniformity 4) and SHAKE256. The no-sponge ablation saturates by $r\approx4$, which shows that SAC alone is weak evidence of security.
-3. **No cycle collapse.** The toy-scale bijection has random-permutation cycle statistics, while the fixed-point logistic-map control collapses onto a 225-point attractor.
-4. **No credible public-key trapdoor yet.** The Baker/IFS trapdoor is *symmetric*. The commuting-map KEM reduces to an abelian DLP and is broken. A hidden-morphism trapdoor IFS remains an open problem (doc 01 §5.2).
-5. **The group-theoretic KEM is exact but not shown secure.** Decapsulation never fails (1,000/1,000 trials), and all 300 sampled ciphertext bit flips are rejected. But the depth-$K$ truncation is a finite 2-group with a faithful $2^K$-dimensional linear representation. Its Schreier graphs are fractal **non-expanders** (the spectral gap tends to 0). Polycyclic-presentation and linear-centralizer attacks remain open threats (doc 04 §5).
+1. **Exact invertibility.** $F_K^{-R}(F_K^{R}(x)) = x$ for every key and state, checked by 1,000-case proptests in both directions. Floating point is banned from the core, and a test enforces it.
+2. **Diffusion is fast, and it is mostly not "chaos".** Avalanche hits 0.500 at round 2. The Baker layer, $\mathbb{F}_{16}$ scaling and XOR coupling are all GF(2)-linear; nonlinearity comes only from the $\mathbb{F}_{16}$ inversion S-box and SHAKE256.
+3. **No cycle collapse** in the bijections, unlike the logistic-map control.
+4. **No credible public-key trapdoor from chaos yet.** The Baker trapdoor is symmetric, the commuting-map KEM is a discrete log, and a hidden-morphism IFS trapdoor is an open problem.
+5. **The group KEM is exact, not secure-by-proof.** It decapsulated 1,000 of 1,000 trials correctly and rejected every one of 300 sampled bit flips. But the depth-$K$ quotient is a finite 2-group with a faithful $2^K$-dimensional linear representation, so polycyclic-group and linear-centralizer attacks are open threats.
 
-## Architecture
+## 🧩 Open problems: where you can help
+
+- **Break the group KEM.** Run polycyclic-presentation conjugacy search (e.g. in GAP) on the depth-12 Basilica quotient, or a Tsaban-style linear-centralizer attack.
+- **Differential and linear trail search** (MILP or SAT) on the Baker + $\mathbb{F}_{16}$ S-box round, with and without the sponge layer.
+- **A non-abelian self-similar group whose finite quotients resist linear algebra.** Does one exist with efficient portraits?
+- **A trapdoor IFS with a hidden attractor morphism** that is publicly evaluable without iO and is not an MQ system in disguise.
+- **Timing validation** with `dudect` to confirm the constant-time structure empirically.
+
+Issues and pull requests that *break* something are especially welcome.
+
+## 🏗️ Architecture
 
 ```
 src/
-  params.rs      sizes + domain-separation tags (single source of truth for docs/02)
-  domain.rs      F_16 engine (CLMUL4, reduction mod x^4+x^3+x^2+x+1, Gf16, packed SWAR mul/inv);
-                 StateVector<const D> = F_16^(16D) packed in [u64; D]: Zeroize, ConstantTimeEq
-  bakers_map.rs  key schedule, dyadic Baker pair map, keyed F_16 S-box/IFS layer, XOR coupling chain,
-                 Feistel sponge perturbation; exact round inverse
-  hash_chain.rs  SHAKE256 keyed trajectory commitment + constant-time tag check
-  kem.rs         Chebyshev T_n over F_(2^61-1), constant-time ladder, FO KEM w/ implicit rejection (BROKEN)
-  scheme.rs      byte <-> F_16 coordinate mapper, Cipher (symmetric AE), seal/open hybrid KEM-DEM
-  metrics.rs     avalanche/SAC, BIC, entropy, Lyapunov, toy permutation, orbit statistics
-  rng.rs         deterministic SHAKE256 RNG for reproducible tests/experiments
-  automata_core.rs  Mealy automata (Grigorchuk, Basilica), CT tree portraits: mul, inverse, conjugation, word evaluation
-  trapdoor.rs       AAG simultaneous-conjugacy setup, non-backtracking CT random walks, shared commutator
-  kem_scheme.rs     deterministic FO KEM with implicit rejection over the commutator exchange
-  bin/fractal_cli.rs   `demo` and `analyze`
-benches/crypto_bench.rs Criterion benchmarks
-tests/properties.rs     proptest + avalanche thresholds + exhaustive tamper tests + KATs
-tests/schreier_proof.rs group laws, 1,000-trial KEM correctness, implicit rejection, Schreier graphs, length attack
+  domain.rs          F₁₆ engine: CLMUL4, reduction mod x⁴+x³+x²+x+1, SWAR mul/inv; StateVector
+  bakers_map.rs      key schedule, dyadic Baker map, F₁₆ S-box/IFS layer, coupling chain, sponge perturbation
+  hash_chain.rs      SHAKE256 keyed trajectory commitment
+  scheme.rs          byte ↔ F₁₆ mapper, symmetric AEAD, hybrid seal/open
+  kem.rs             Chebyshev-over-F_p FO KEM (BROKEN negative control)
+  automata_core.rs   Mealy automata (Grigorchuk, Basilica), constant-time tree portraits
+  trapdoor.rs        AAG simultaneous-conjugacy setup, non-backtracking random walks
+  kem_scheme.rs      deterministic FO KEM over the commutator exchange
+  metrics.rs         avalanche, BIC, entropy, Lyapunov, toy permutation, orbit statistics
+  bin/fractal_cli.rs `demo` and `analyze`
+tests/               proptest invertibility, tamper rejection, KATs, Schreier & group-law suite
+benches/             Criterion benchmarks
 ```
 
-Hygiene: `#![forbid(unsafe_code)]`, secrets wrapped in `zeroize` (`ZeroizeOnDrop` / `Zeroizing`), `subtle` for tag/ciphertext comparison and KEM key selection, and a branch-free Chebyshev ladder. "Constant-time" here describes the *structure* of the code. It has not been validated with timing measurements (see doc 03 §7).
-
-## Build, test, run
-
-```bash
-cargo build --release
-cargo fmt --check && cargo clippy --all-targets -- -D warnings
-cargo test --release
-cargo run --release --bin fractal_cli -- demo
-cargo run --release --bin fractal_cli -- analyze            # 10,000 trials, r = 1..=32
-cargo test --release --test schreier_proof -- --nocapture  # Schreier / length-attack tables
-cargo bench                                                 # Criterion
-```
-
-## Empirical results
+## 📊 Empirical results
 
 The output below is from `cargo run --release --bin fractal_cli -- analyze`, captured verbatim. It is deterministic for the given seed.
 
@@ -162,10 +215,27 @@ group_kem_basilica_K12/decapsulate
 
 The cost is dominated by SHAKE256: one call per round in the perturbation layer, and one per state in the commitment chain. Decryption runs the trajectory twice (inverse, then the re-committed forward pass).
 
-## Security disclaimer
+## 📖 Further reading
 
-The constructions here have had no third-party cryptanalysis. They have no reduction to a studied problem, and in the KEM's case they are **known to be broken**. Use ML-KEM (FIPS 203), ML-DSA (FIPS 204) or SLH-DSA (FIPS 205) for anything real.
+- R. Grigorchuk, *On Burnside's problem on periodic groups* (1980), and V. Nekrashevych, *Self-Similar Groups* (AMS, 2005)
+- R. Grigorchuk, A. Żuk, *On a torsion-free weakly branch group defined by a three state automaton* (the Basilica group, 2002)
+- I. Anshel, M. Anshel, D. Goldfeld, *An algebraic method for public-key cryptography* (1999)
+- A. Myasnikov, A. Ushakov, *Length based attack and braid groups* (2007); B. Tsaban, *Polynomial-time solutions of computational problems in noncommutative-algebraic cryptography* (2015)
+- J. Fridrich, *Symmetric ciphers based on two-dimensional chaotic maps* (1998); G. Alvarez, S. Li, *Some basic cryptographic requirements for chaos-based cryptosystems* (2006)
+- D. Hofheinz, K. Hövelmanns, E. Kiltz, *A modular analysis of the Fujisaki–Okamoto transformation* (2017)
 
-## License
+## 📝 Citing
 
-MIT OR Apache-2.0.
+```bibtex
+@software{fractal_pqc_testbed,
+  title  = {fractal-pqc-testbed: an exact, falsifiable laboratory for chaos- and self-similar-group-based cryptography},
+  url    = {https://github.com/exocognosis/fractal-pqc-testbed},
+  year   = {2026}
+}
+```
+
+## ⚖️ Security disclaimer & license
+
+None of these constructions has had third-party cryptanalysis, and none has a reduction to a studied hard problem. One is **known to be broken**. Treat everything here as a research artefact.
+
+Licensed under MIT OR Apache-2.0.
