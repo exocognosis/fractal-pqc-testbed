@@ -30,7 +30,7 @@ Chaos-based and "fractal" cryptography has a seductive pitch: stretching and fol
 |---|---|---|---|
 | 🥐 | **Discrete Baker's map cipher** | Generalized Baker's map / IFS on $\mathbb{F}_{2^4}^{128}$, with $\mathbb{F}_{2^4}=\mathbb{F}_2[x]/(x^4+x^3+x^2+x+1)$, an S-box layer, a coupled-lattice chain and a SHAKE256 trajectory commitment | Exact and fast-diffusing, but the "chaos" layers are GF(2)-linear. The trapdoor is **symmetric only** |
 | 🔁 | **Commuting-map KEM** | Chebyshev polynomials $T_a(T_b(x)) = T_{ab}(x)$ over $\mathbb{F}_p$, wrapped in a Fujisaki–Okamoto transform | **Broken on purpose.** It is an abelian discrete log: Pohlig–Hellman breaks it classically and Shor breaks it quantumly |
-| 🌳 | **Self-similar group KEM** | Basilica group $\mathrm{IMG}(z^2-1)$ built from Mealy automata, wreath recursion $g=(g_0,g_1)\sigma$, AAG commutator exchange on canonical tree portraits | Zero-failure and constant-time, but security is **unproven and suspect**: the truncation is a finite 2-group |
+| 🌳 | **Self-similar group KEM** | Basilica group $\mathrm{IMG}(z^2-1)$ built from Mealy automata, wreath recursion $g=(g_0,g_1)\sigma$, AAG commutator exchange on canonical tree portraits | **Broken.** A portrait-lifting attack recovers a working key in time linear in the public-key size, at 100% success (see below) |
 
 ```mermaid
 flowchart LR
@@ -61,6 +61,7 @@ git clone https://github.com/exocognosis/fractal-pqc-testbed && cd fractal-pqc-t
 cargo run --release --bin fractal_cli -- demo      # keygen → encrypt → tamper test → decrypt
 cargo run --release --bin fractal_cli -- analyze   # 10,000-trial diffusion / cycle-structure report
 cargo test --release --test schreier_proof -- --nocapture   # Schreier graphs & length attacks
+cargo run --release --bin cryptanalysis            # Section-6 attack suite → reports/
 cargo run --release --example group_kem            # self-similar group KEM round trip
 cargo bench                                        # Criterion benchmarks
 ```
@@ -86,6 +87,7 @@ assert_eq!(ss_sender.0, ss_receiver.0);
 | [`02_PROTOCOL_SPEC.md`](docs/02_PROTOCOL_SPEC.md) | Byte-level algorithms, $\mathbb{F}_{2^4}$ CLMUL arithmetic, and KAT vectors |
 | [`03_CRYPTANALYSIS_FRAMEWORK.md`](docs/03_CRYPTANALYSIS_FRAMEWORK.md) | SAC/BIC, Lyapunov estimates, ablation, toy cycle analysis, and the Grover / Simon / Shor attack surface |
 | [`04_GROUP_THEORETIC_KEM.md`](docs/04_GROUP_THEORETIC_KEM.md) | Wreath recursion, constant-time portraits, the AAG trapdoor, the threat model, Schreier-graph data |
+| [`05_SECTION6_CRYPTANALYSIS.md`](docs/05_SECTION6_CRYPTANALYSIS.md) | The portrait-lifting break, length-based-attack saturation, shallow-quotient leakage, and the concrete-security verdict |
 
 ## 🧭 Honest summary of findings
 
@@ -93,11 +95,11 @@ assert_eq!(ss_sender.0, ss_receiver.0);
 2. **Diffusion is fast, and it is mostly not "chaos".** Avalanche hits 0.500 at round 2. The Baker layer, $\mathbb{F}_{16}$ scaling and XOR coupling are all GF(2)-linear; nonlinearity comes only from the $\mathbb{F}_{16}$ inversion S-box and SHAKE256.
 3. **No cycle collapse** in the bijections, unlike the logistic-map control.
 4. **No credible public-key trapdoor from chaos yet.** The Baker trapdoor is symmetric, the commuting-map KEM is a discrete log, and a hidden-morphism IFS trapdoor is an open problem.
-5. **The group KEM is exact, not secure-by-proof.** It decapsulated 1,000 of 1,000 trials correctly and rejected every one of 300 sampled bit flips. But the depth-$K$ quotient is a finite 2-group with a faithful $2^K$-dimensional linear representation, so polycyclic-group and linear-centralizer attacks are open threats.
+5. **The group KEM is exact — and broken.** It decapsulates 1,000 of 1,000 trials and rejects every sampled bit flip, but a **portrait-lifting attack** (wreath-recursion conjugacy) recovers a working decapsulation key from the public key in time *linear in the public-key size*, at **100% success** across $K = 8..14$. Breaking a key costs about as much as one honest KEM operation. The depth-$K$ quotient is a finite 2-group, and hiding word length (which defeats length-based attacks) does nothing against the structural lift. See [`docs/05`](docs/05_SECTION6_CRYPTANALYSIS.md) and [`reports/`](reports/section6_closure_report.md).
 
 ## 🧩 Open problems: where you can help
 
-- **Break the group KEM.** Run polycyclic-presentation conjugacy search (e.g. in GAP) on the depth-12 Basilica quotient, or a Tsaban-style linear-centralizer attack.
+- ~~**Break the group KEM.**~~ ✅ Done — see [`docs/05`](docs/05_SECTION6_CRYPTANALYSIS.md): portrait-lifting recovers a key in linear time. Can a *non-contracting* arity-$d\ge3$ automaton with no small faithful linear representation of its depth-$K$ quotient avoid it? (Open.)
 - **Differential and linear trail search** (MILP or SAT) on the Baker + $\mathbb{F}_{16}$ S-box round, with and without the sponge layer.
 - **A non-abelian self-similar group whose finite quotients resist linear algebra.** Does one exist with efficient portraits?
 - **A trapdoor IFS with a hidden attractor morphism** that is publicly evaluable without iO and is not an MQ system in disguise.
@@ -117,10 +119,13 @@ src/
   automata_core.rs   Mealy automata (Grigorchuk, Basilica), constant-time tree portraits
   trapdoor.rs        AAG simultaneous-conjugacy setup, non-backtracking random walks
   kem_scheme.rs      deterministic FO KEM over the commutator exchange
+  cryptanalysis/     Section-6 attack suite: lba_solver, portrait_lifting, quotient_audit, parameter_sweep
   metrics.rs         avalanche, BIC, entropy, Lyapunov, toy permutation, orbit statistics
-  bin/fractal_cli.rs `demo` and `analyze`
+  bin/fractal_cli.rs  `demo` and `analyze`
+  bin/cryptanalysis.rs  runs the attack suite, writes reports/section6_closure_report.{md,json}
 tests/               proptest invertibility, tamper rejection, KATs, Schreier & group-law suite
-benches/             Criterion benchmarks
+benches/             Criterion benchmarks (crypto_bench, cryptanalysis_bench)
+reports/             generated Section-6 closure report (Markdown + JSON)
 ```
 
 ## 📊 Empirical results

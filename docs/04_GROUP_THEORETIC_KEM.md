@@ -1,5 +1,7 @@
 # 04 — Fractal Group-Theoretic KEM (self-similar groups, AAG commutator exchange)
 
+> **UPDATE (cryptanalysis complete): BROKEN.** The portrait-lifting attack in [`05_SECTION6_CRYPTANALYSIS.md`](05_SECTION6_CRYPTANALYSIS.md) recovers a working key in time linear in the public-key size, at 100% success. The threats below are no longer hypothetical; this document is kept as the design record.
+>
 > **Status: experimental, security unproven and suspect.** The construction is exact and has zero failures, but it has no reduction to a studied hard problem. The most plausible attacks (§5) have not been ruled out. This module exists to *measure* these failure modes, not to recommend the design.
 
 Code: `src/automata_core.rs`, `src/trapdoor.rs`, `src/kem_scheme.rs`. Tests: `tests/schreier_proof.rs`.

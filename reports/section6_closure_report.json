@@ -1,0 +1,23 @@
+{
+  "track2_lifting": [
+    {"depth": 8, "tree_size": 255, "mean_nodes": 88.5, "recovery": 1.000},
+    {"depth": 10, "tree_size": 1023, "mean_nodes": 57.0, "recovery": 1.000},
+    {"depth": 12, "tree_size": 4095, "mean_nodes": 504.3, "recovery": 1.000},
+    {"depth": 14, "tree_size": 16383, "mean_nodes": 7013.3, "recovery": 1.000}
+  ],
+  "track1_lba": [
+    {"walk_len": 1, "beam": 1.000, "anneal": 0.750},
+    {"walk_len": 2, "beam": 1.000, "anneal": 0.500},
+    {"walk_len": 4, "beam": 1.000, "anneal": 0.083},
+    {"walk_len": 8, "beam": 0.750, "anneal": 0.000},
+    {"walk_len": 16, "beam": 0.083, "anneal": 0.000},
+    {"walk_len": 32, "beam": 0.000, "anneal": 0.000}
+  ],
+  "track4_sweep": [
+    {"depth": 8, "m": 6, "pk_bytes": 192, "ct_bytes": 224, "log2_group_order": 255, "keygen_us": 93.7, "encaps_us": 210.4, "decaps_us": 341.0, "lift_nodes": 88.5, "break_rate": 1.000},
+    {"depth": 10, "m": 6, "pk_bytes": 768, "ct_bytes": 800, "log2_group_order": 1023, "keygen_us": 398.5, "encaps_us": 560.6, "decaps_us": 732.4, "lift_nodes": 57.0, "break_rate": 1.000},
+    {"depth": 12, "m": 6, "pk_bytes": 3072, "ct_bytes": 3104, "log2_group_order": 4095, "keygen_us": 717.8, "encaps_us": 1153.2, "decaps_us": 1657.1, "lift_nodes": 504.3, "break_rate": 1.000},
+    {"depth": 14, "m": 6, "pk_bytes": 12288, "ct_bytes": 12320, "log2_group_order": 16383, "keygen_us": 2272.8, "encaps_us": 3741.8, "decaps_us": 6019.0, "lift_nodes": 7013.3, "break_rate": 1.000}
+  ],
+  "verdict": "broken: portrait-lift is linear in public-key size; no secure parameter set"
+}
