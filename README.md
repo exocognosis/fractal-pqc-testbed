@@ -10,6 +10,7 @@
 ![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success)
 ![no floats in core](https://img.shields.io/badge/floating%20point-banned%20in%20core-blueviolet)
 ![status](https://img.shields.io/badge/status-research%20only-red)
+[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#️-security-disclaimer--license)
 
 </div>
 
@@ -238,4 +239,11 @@ The cost is dominated by SHAKE256: one call per round in the perturbation layer,
 
 None of these constructions has had third-party cryptanalysis, and none has a reduction to a studied hard problem. One is **known to be broken**. Treat everything here as a research artefact.
 
-Licensed under MIT OR Apache-2.0.
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
