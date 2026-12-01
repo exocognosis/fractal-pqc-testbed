@@ -20,6 +20,8 @@ Chaos-based and "fractal" cryptography has a seductive pitch: stretching and fol
 
 **This repository takes those ideas seriously enough to falsify them.** Every construction is implemented *exactly*: integer and finite-field arithmetic only, bijections with provable inverses, constant-time code paths, and zero decryption failures. Each one then faces a measurement suite designed to expose its weaknesses. Positive results are reported as weak evidence; negative results are reported as findings.
 
+> 📄 **New here?** Start with the 4-page [**Research Briefer: Fractal Group-Theoretic Cryptography (PDF)**](docs/Fractal_Group-Theoretic_KEM_Research_Briefer.pdf). It covers the motivation, wreath recursion, the SCSP trapdoor, a comparison with lattice and MQ approaches, and the open questions.
+
 > ⚠️ **Research testbed. Not for production. No security claims.** One of the KEMs is *deliberately* broken and kept as a negative control. For real systems use ML-KEM (FIPS 203), ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).
 
 ## 🔬 Three experiments in one crate
@@ -79,6 +81,7 @@ assert_eq!(ss_sender.0, ss_receiver.0);
 
 | Doc | What's inside |
 |---|---|
+| 📄 [**Research Briefer (PDF)**](docs/Fractal_Group-Theoretic_KEM_Research_Briefer.pdf) | Four-page overview of the fractal group-theoretic KEM: motivation, foundations, protocol, paradigm comparison, roadmap and references |
 | [`01_HARD_PROBLEM.md`](docs/01_HARD_PROBLEM.md) | The PDCTI problem, the round function, IND-CPA / INT-CTXT / FO IND-CCA2 games, and why chaotic trapdoors fail or stay open |
 | [`02_PROTOCOL_SPEC.md`](docs/02_PROTOCOL_SPEC.md) | Byte-level algorithms, $\mathbb{F}_{2^4}$ CLMUL arithmetic, and KAT vectors |
 | [`03_CRYPTANALYSIS_FRAMEWORK.md`](docs/03_CRYPTANALYSIS_FRAMEWORK.md) | SAC/BIC, Lyapunov estimates, ablation, toy cycle analysis, and the Grover / Simon / Shor attack surface |
