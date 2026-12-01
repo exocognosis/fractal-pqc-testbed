@@ -53,3 +53,30 @@ pub const DST_KEM_MASK: &[u8] = b"FPQC-v2/kem-mask";
 pub const DST_KEM_SS: &[u8] = b"FPQC-v2/kem-ss";
 /// KEM implicit-rejection DST.
 pub const DST_KEM_REJECT: &[u8] = b"FPQC-v2/kem-reject";
+
+// ---------------------------------------------------------------------------
+// Fractal group-theoretic KEM (self-similar groups, AAG commutator exchange)
+// ---------------------------------------------------------------------------
+
+/// Default truncation depth `K` of tree portraits (`2^K` leaves).
+pub const TREE_DEPTH: usize = 12;
+/// Number of public generators in each of the subgroups `⟨A⟩`, `⟨B⟩`.
+pub const AAG_GENS: usize = 6;
+/// Length of each public generator as a word over the base automaton.
+pub const AAG_GEN_LEN: usize = 10;
+/// Length of the secret / ephemeral non-backtracking random walks.
+pub const AAG_WALK_LEN: usize = 48;
+/// Public-parameter derivation DST.
+pub const DST_GRP_PARAMS: &[u8] = b"FPQC-v3/grp-params";
+/// Public-key hash DST.
+pub const DST_GRP_PKHASH: &[u8] = b"FPQC-v3/grp-pk-hash";
+/// Ciphertext hash DST.
+pub const DST_GRP_CTHASH: &[u8] = b"FPQC-v3/grp-ct-hash";
+/// FO coin derivation DST.
+pub const DST_GRP_COINS: &[u8] = b"FPQC-v3/grp-coins";
+/// Seed-mask keystream DST.
+pub const DST_GRP_MASK: &[u8] = b"FPQC-v3/grp-mask";
+/// Shared-secret DST.
+pub const DST_GRP_SS: &[u8] = b"FPQC-v3/grp-ss";
+/// Implicit-rejection DST.
+pub const DST_GRP_REJECT: &[u8] = b"FPQC-v3/grp-reject";

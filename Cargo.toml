@@ -23,6 +23,7 @@ zeroize = { version = "1.8", features = ["derive"] }
 subtle = "2.6"
 hex = "0.4"
 clap = { version = "4.6", features = ["derive"] }
+rand_chacha = "0.3"
 
 [dev-dependencies]
 criterion = "0.8.2"
@@ -34,3 +35,7 @@ harness = false
 
 [profile.release]
 debug = false
+
+# Group-theoretic KEM tests run 1,000+ full KEM trials; optimize test builds.
+[profile.test]
+opt-level = 3
