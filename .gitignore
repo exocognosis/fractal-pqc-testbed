@@ -1,0 +1,5 @@
+/target
+**/*.rs.bk
+.DS_Store
+# Cargo.lock is committed: this crate ships a binary (fractal_cli) and the
+# README metrics are reproduced from pinned dependency versions.
