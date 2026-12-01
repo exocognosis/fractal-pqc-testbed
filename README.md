@@ -9,10 +9,12 @@
 ![Rust](https://img.shields.io/badge/rust-stable-orange?logo=rust)
 ![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success)
 ![no floats in core](https://img.shields.io/badge/floating%20point-banned%20in%20core-blueviolet)
-![status](https://img.shields.io/badge/status-research%20only-red)
+![status](https://img.shields.io/badge/status-concluded%20%C2%B7%20archived-lightgrey)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#️-security-disclaimer--license)
 
 </div>
+
+> 🏁 **Concluded and archived.** All constructions in this repository are broken or have no security argument. The self-similar group KEM falls to a portrait-lifting attack that recovers keys in time linear in the public-key size ([`docs/05`](docs/05_SECTION6_CRYPTANALYSIS.md)). The repository is kept read-only as a reproducible negative result and as an attack-tooling reference.
 
 ---
 
