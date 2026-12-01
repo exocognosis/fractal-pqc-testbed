@@ -1,6 +1,7 @@
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use fractal_pqc_testbed::bakers_map::{invert, permute, KeySchedule};
 use fractal_pqc_testbed::kem;
+use fractal_pqc_testbed::kem_scheme;
 use fractal_pqc_testbed::params::{D, ROUNDS, STATE_BYTES};
 use fractal_pqc_testbed::rng::ShakeRng;
 use fractal_pqc_testbed::{Cipher, StateVector, SymmetricKey};
@@ -55,6 +56,19 @@ fn benches(c: &mut Criterion) {
         b.iter(|| kem::encaps(black_box(&pk), &mut rng))
     });
     g.bench_function("decaps", |b| b.iter(|| kem::decaps(&sk, black_box(&kct))));
+    g.finish();
+
+    let (gpk, gsk) = kem_scheme::keygen(&mut rng);
+    let (gct, _) = kem_scheme::encapsulate(&gpk, &[7u8; 32]);
+    let mut g = c.benchmark_group("group_kem_basilica_K12");
+    g.sample_size(20);
+    g.bench_function("keygen", |b| b.iter(|| kem_scheme::keygen(&mut rng)));
+    g.bench_function("encapsulate", |b| {
+        b.iter(|| kem_scheme::encapsulate(black_box(&gpk), &[7u8; 32]))
+    });
+    g.bench_function("decapsulate", |b| {
+        b.iter(|| kem_scheme::decapsulate(&gsk, &gpk, black_box(&gct)))
+    });
     g.finish();
 }
 
