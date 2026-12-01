@@ -10,13 +10,13 @@
 
 | Name | Value |
 |---|---|
-| `DST_KEY_SCHEDULE` | `FPQC-v1/key-schedule` |
-| `DST_PERTURB` | `FPQC-v1/perturb` |
-| `DST_DERIVE_PERM` | `FPQC-v1/derive-perm-key` |
-| `DST_DERIVE_MAC` | `FPQC-v1/derive-mac-key` |
-| `DST_CHAIN_INIT` / `_STEP` / `_FINAL` | `FPQC-v1/chain-init` / `-step` / `-final` |
-| `DST_KEM_PKHASH` / `_CTHASH` | `FPQC-v1/kem-pk-hash` / `kem-ct-hash` |
-| `DST_KEM_COINS` / `_MASK` / `_SS` / `_REJECT` | `FPQC-v1/kem-coins` / `kem-mask` / `kem-ss` / `kem-reject` |
+| `DST_KEY_SCHEDULE` | `FPQC-v2/key-schedule` |
+| `DST_PERTURB` | `FPQC-v2/perturb` |
+| `DST_DERIVE_PERM` | `FPQC-v2/derive-perm-key` |
+| `DST_DERIVE_MAC` | `FPQC-v2/derive-mac-key` |
+| `DST_CHAIN_INIT` / `_STEP` / `_FINAL` | `FPQC-v2/chain-init` / `-step` / `-final` |
+| `DST_KEM_PKHASH` / `_CTHASH` | `FPQC-v2/kem-pk-hash` / `kem-ct-hash` |
+| `DST_KEM_COINS` / `_MASK` / `_SS` / `_REJECT` | `FPQC-v2/kem-coins` / `kem-mask` / `kem-ss` / `kem-reject` |
 
 ## 2. Key schedule — `ExpandKey(K_perm, R)`
 
@@ -25,7 +25,9 @@ X  = SHAKE(DST_KEY_SCHEDULE, u64(D=8), u64(R), K_perm)    // XOF stream
 k_p        = X.read(32)
 for t in 0..R:
   a_t[i]   = u64(X.read(8))            for i in 0..8
-  m_t[i]   = u64(X.read(8)) | 1        for i in 0..8;  minv_t[i] = m_t[i]^{-1} mod 2^64
+  m_t[i]   = NZ(u64(X.read(8)))       for i in 0..8;  minv_t[i] = elementwise inverse in F_16
+           // NZ maps each of the 16 nibbles n to the nonzero element 1 + (n mod 15)
+           // a_t[i] is read as 16 packed F_16 elements (any value allowed)
   s_t[j]   = 1 + (u64(X.read(8)) mod 63)   for j in 0..4
   rho_t    = 1 + (u64(X.read(8)) mod 63)
 ```
@@ -38,15 +40,26 @@ for t in 0..R:
 g      = SHAKE(DST_PERTURB, k_p, u64(t), w[4..8])[32] as 4 words
 w[i]  ^= g[i]                                   for i in 0..4        // P_t
 (w[2j], w[2j+1]) = Baker(w[2j], w[2j+1], s_t[j])  for j in 0..4      // B
-w[i]   = (w[i] + a_t[i]) * m_t[i]               for i in 0..8        // A
-w[i]  += rotl(w[i-1], rho_t)                    for i in 1..8        // C
-w[0]  += rotl(w[7], rho_t)
+w[i]   = GFMUL(GFINV(w[i] ^ a_t[i]), m_t[i])     for i in 0..8        // A (per element)
+w[i]  ^= rotl(w[i-1], rho_t)                    for i in 1..8        // C
+w[0]  ^= rotl(w[7], rho_t)
 w      = w[4..8] || w[0..4]                                          // swap
 ```
 
 `Baker(x, y, s) = ((x<<s) | (y & (2^s-1)),  (x & ~(2^(64-s)-1)) | (y>>s))`.
 
-`RoundInverse(t, ·)` applies the exact inverses in reverse order: swap back; $w_0 \mathrel{-}= \mathrm{rotl}(w_7,\rho)$; then $w_i \mathrel{-}= \mathrm{rotl}(w_{i-1},\rho)$ for $i=7..1$; $w_i = w_i\cdot m^{-1}_i - a_i$; `BakerInv`; recompute $g$ from the unchanged right half and XOR it in again.
+**$\mathbb{F}_{2^4}$ arithmetic** (`src/domain.rs`), modulus $P(x) = x^4+x^3+x^2+x+1$ = `0x1F`:
+
+```
+CLMUL4(a, b)  = XOR_{i=0..3} ((a << i) if bit_i(b) else 0)      // degree <= 6, branch-free masks
+REDUCE(p)     = for k in 6,5,4: if bit_k(p): p ^= 0x1F << (k-4);  return p & 0xF
+GFMUL(a, b)   = REDUCE(CLMUL4(a, b))
+GFINV(a)      = a^14 = a^8 * a^4 * a^2          (0 -> 0)
+```
+
+`GFMUL`/`GFINV` act element-wise on the 16 nibbles of a word. The implementation computes 8 elements at once in byte lanes (SWAR); the exhaustive test `packed_matches_scalar` checks this against the scalar definition.
+
+`RoundInverse(t, ·)` applies the exact inverses in reverse order: swap back; $w_0 \mathrel{\oplus}= \mathrm{rotl}(w_7,\rho)$; then $w_i \mathrel{\oplus}= \mathrm{rotl}(w_{i-1},\rho)$ for $i=7..1$; $w_i = \mathrm{GFINV}(\mathrm{GFMUL}(w_i, m^{-1}_i)) \oplus a_i$; `BakerInv`; recompute $g$ from the unchanged right half and XOR it in again.
 
 **Trapdoor.** Reverse iteration needs $(a,m^{-1},s,\rho,k_p)$, all of which derive from $K$. $F_K^{R}$ is a fixed public algorithm, but its inverse is "easy" only to holders of $K$. This is a *symmetric* trapdoor (doc 01 §4).
 
@@ -67,7 +80,7 @@ Every link is keyed by $k_m$, so the 32-byte tag is a PRF output. It reveals not
 $K_\text{perm} = \mathrm{SHAKE}(\texttt{DST\_DERIVE\_PERM}, K)[32]$, $k_m = \mathrm{SHAKE}(\texttt{DST\_DERIVE\_MAC}, K)[32]$, and the schedule is `ExpandKey(K_perm, 16)`.
 
 **Encrypt(K, m[32]; nonce[32]).**
-1. Injective coordinate encoding: $S_0 = $ `from_le_bytes(m || nonce)`. The message occupies words 0–3 and the nonce words 4–7. The map is a bijection $\{0,1\}^{512}\to\mathcal{S}$.
+1. Algebraic coordinate mapper: each byte $b$ maps to the two field elements $(b \wedge \texttt{0xF},\ b \gg 4)$, low nibble first. Thus $m \mapsto (e_0..e_{63})$ and $\text{nonce} \mapsto (e_{64}..e_{127})$, and $S_0 \in \mathbb{F}_{2^4}^{128}$. This is a bijection $\{0,1\}^{512}\to\mathcal{S}$. It coincides bit-for-bit with the little-endian packed layout, which `field_mapper_bijective` checks.
 2. Initialize the chain and absorb $S_0$.
 3. For $t = 0..R-1$: $S_{t+1}$ = `RoundForward(t, S_t)`, then absorb $S_{t+1}$.
 4. Output `ct = bytes(S_R) || tag` (96 bytes).
@@ -76,7 +89,7 @@ $K_\text{perm} = \mathrm{SHAKE}(\texttt{DST\_DERIVE\_PERM}, K)[32]$, $k_m = \mat
 1. Parse `body || tag`, then $S$ = `from_le_bytes(body)`.
 2. $S_0 = F_K^{-R}(S)$.
 3. Recompute the forward chain from $S_0$ and get `tag'`.
-4. `ok = ConstantTimeEq(tag, tag')`. Return `m = bytes(S_0)[0..32]` if `ok`, else ⊥.
+4. `ok = ConstantTimeEq(tag, tag')`. Return `m` = the inverse mapper applied to elements $e_0..e_{63}$ of $S_0$ if `ok`, else ⊥.
 
 ## 6. KEM (Chebyshev over $\mathbb{F}_p$, $p = 2^{61}-1$) — **negative control, broken**
 
@@ -103,15 +116,15 @@ Produced by `tests/properties.rs::known_answer_tests`. They are regression pins 
 
 **Symmetric.** $K = $ `00`×32, $m = $ `11`×32, nonce `22`×32 →
 ```
-ct = 8add8d409d342b7427612d05b93203e443342106194603f59e2a5644f41a285e
-     0aee8d054f3118b0320aae21c02e893565c213157ae5a6e19ff5eb3a467b97b7
-     bb3505a12b0fc2b9368ac887ebdfc0a48d02355a30dd6d02a3c9d15b26203df2
+ct = 6a0ba532a6051a398d5c01ecb1e5a3c2a2b568ead3e370f60cfc9512221549a6
+     1a7e8819b5fae73189db5c493b7f0a272523897adc9b349bef3b9f8f11b03fa0
+     96a699993c5f7bd83bc2fa8cd9abf9f3b62e020548228ae4706fbc1b54616b54
 ```
 (the first 64 bytes are the body $S_R$, the last 32 bytes the tag).
 
-**KEM.** `ShakeRng::from_seed("FPQC-v1/KAT")` is used for keygen, then encaps:
+**KEM.** `ShakeRng::from_seed("FPQC-v2/KAT")` is used for keygen, then encaps:
 ```
-pk = f0da24c739ddb0058d383d18214c1a0f
-c  = 9c607978452cda08687aaef496973ad63477bbdaa525384f190fffa98c4711024172c85ad260f3b6
-K  = 7d971d24bdd639f73532afb0d0d14013b981777b2090323682895f8388ac58ab
+pk = dee863ee0491491a617670a9d618de04
+c  = d2cf6fca7dde841fdbbceeb4894321987a379c4a911ae5ecbd0c4c71342f582b8aa569714218e5ce
+K  = 24b9035be6c3d44e5350563ffcc63e6c6df5041fd142b9272037b24a3baaf22c
 ```

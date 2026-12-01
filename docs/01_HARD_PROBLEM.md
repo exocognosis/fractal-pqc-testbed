@@ -13,13 +13,17 @@ Chaos-based ciphers have a long record of breaks. The recurring causes are:
 |---|---|---|
 | Finite-precision cycle collapse | Floating-point or truncated maps $x \mapsto f(x)$ on $2^k$ values are not bijective, so orbits fall onto short attractor cycles of length about $\sqrt{\pi N/2}$. | All dynamics are exact **bijections** of $(\mathbb{Z}_{2^{64}})^D$, with no `f32`/`f64` in the core (enforced by a test). Collapse is measured on a non-bijective control map (doc 03). |
 | Platform-dependent rounding | IEEE-754 results differ across compilers, FMA use and flags, which breaks decryption. | Integer arithmetic only. Every step has an exact algebraic inverse. |
-| Linear skeleton | The dyadic Baker's map is a bit permutation, i.e. GF(2)-linear. | Nonlinearity comes **only** from modular add/multiply carries and SHAKE256. We say so explicitly and ablate it (doc 03 §2). |
+| Linear skeleton | The dyadic Baker's map is a bit permutation, i.e. GF(2)-linear; so is multiplication by a constant in $\mathbb{F}_{2^4}$. | Nonlinearity comes **only** from the $\mathbb{F}_{2^4}$ inversion S-box and SHAKE256. We say so explicitly and ablate it (doc 03 §2). |
 | No reductions | "Positive Lyapunov exponent" does not imply average-case hardness, and no worst-to-average-case reduction is known. | We define a concrete game (§4) and treat it as a falsifiable assumption, nothing more. |
 | Hidden algebraic structure | Commuting maps such as Chebyshev polynomials collapse to group exponentiation and hence to a DLP. | Implemented on purpose as a **broken negative control** (§5.1). |
 
 ## 2. Phase space and notation
 
-* Word ring $\mathbb{Z}_{2^{64}}$. The state space is $\mathcal{S} = (\mathbb{Z}_{2^{64}})^D$ with $D = 8$, so $|\mathcal{S}| = 2^{512}$.
+* **Coordinate field.** $\mathbb{F}_{2^4} = \mathbb{F}_2[x]/(P(x))$ with the irreducible polynomial $P(x) = x^4+x^3+x^2+x+1$ (`0x1F`).
+  * $P$ is irreducible: it is the 5th cyclotomic polynomial and $\mathrm{ord}_5(2) = 4$. The exhaustive field-axiom test in `src/domain.rs` checks this.
+  * $P$ is **not primitive**: $x$ has order 5, not 15. Field arithmetic does not depend on primitivity. The construction never uses $x$ as a generator.
+  * Multiplication is software carry-less multiplication (CLMUL, degree $\le 6$) followed by reduction mod $P$. It is branch-free and uses no hardware intrinsics, so `unsafe` stays forbidden.
+* **State space.** $\mathcal{S} = \mathbb{F}_{2^4}^{\,16D}$ with $D = 8$, i.e. 128 field elements and $|\mathcal{S}| = 16^{128} = 2^{512}$. For speed, elements are packed 16 per 64-bit word (nibble $j$ of word $i$ is element $16i+j$). The words are a *container*; no $\mathbb{Z}_{2^{64}}$ ring arithmetic is performed on the state.
 * A state is written $S = (w_0,\dots,w_{D-1})$, with left half $L = (w_0..w_{D/2-1})$ and right half $R = (w_{D/2}..w_{D-1})$.
 * $K \in \{0,1\}^{256}$ is the master key. $\mathrm{SHAKE}$ means SHAKE256 with a domain-separation tag (DST) prefix.
 * The round count is $R_\text{rounds} = 16$ by default.
@@ -42,10 +46,11 @@ with the following layers.
    $$x' = (x \ll s) \;|\; (y \bmod 2^{s}),\qquad y' = (x \wedge \lnot(2^{64-s}-1)) \;|\; (y \gg s).$$
    This is the exact integer form of the Baker map $(x,y)\mapsto(2^{s}x \bmod 1,\ (y + \lfloor 2^{s}x\rfloor)/2^{s})$ on the $2^{64}\times 2^{64}$ torus. The partition into $2^{s}$ vertical strips is **stretched** horizontally by $2^{s}$ and **folded** (stacked) vertically. The low bits that a real-valued map would lose are routed back into $x'$, which makes it a bijection. Its inverse is
    $$x = (y' \wedge \lnot(2^{64-s}-1)) \;|\; (x' \gg s),\qquad y = (y' \ll s) \;|\; (x' \bmod 2^{s}).$$
-3. **Keyed affine (IFS contraction/expansion) layer** $\mathcal{A}$:
-   $w_i \mapsto (w_i + a_i)\cdot m_i \bmod 2^{64}$, with $m_i$ odd and $m_i^{-1}$ computed by Newton iteration. Each word becomes a member of a keyed affine iterated function system on $\mathbb{Z}_{2^{64}}$.
-4. **Coupled cross-dimension chain** $\mathcal{C}_\rho$:
-   $w_i \mathrel{+}= \mathrm{rotl}(w_{i-1},\rho)$ for $i = 1..D-1$, followed by $w_0 \mathrel{+}= \mathrm{rotl}(w_{D-1},\rho)$. This is a lattice of coupled maps. The inverse applies the subtractions in reverse order.
+3. **Keyed $\mathbb{F}_{2^4}$ S-box / IFS layer** $\mathcal{A}$, applied element-wise to all 128 coordinates:
+   $$e \mapsto c\cdot(e + a)^{-1},\qquad a\in\mathbb{F}_{2^4},\ c\in\mathbb{F}_{2^4}^\*,\quad 0^{-1}:=0 .$$
+   Inversion is computed as $e^{14}$, a bijection of $\mathbb{F}_{2^4}$, and is the layer's only nonlinear step. The inverse is $e = (c^{-1}e)^{-1} + a$. Each coordinate thus evolves under a keyed Möbius-type iterated function system that stays strictly inside $\mathbb{F}_{2^4}$.
+4. **Coupled cross-dimension chain** $\mathcal{C}_\rho$ (field addition):
+   $w_i \mathrel{\oplus}= \mathrm{rotl}(w_{i-1},\rho)$ for $i = 1..D-1$, followed by $w_0 \mathrel{\oplus}= \mathrm{rotl}(w_{D-1},\rho)$. This is a lattice of coupled maps. Rotation moves elements across positions and, for $\rho \not\equiv 0 \pmod 4$, across element boundaries; this is an $\mathbb{F}_2$-linear (not $\mathbb{F}_{2^4}$-linear) bijection. The inverse applies the XORs in reverse order.
 5. **Half swap** $\Pi$: $(L,R)\mapsto(R,L)$.
 
 All round parameters $(a_t, m_t, s_t, \rho_t)$ and $k_p$ are read from
@@ -113,9 +118,10 @@ The idea is to publish $\widehat{F} = \mathcal{T}\circ F_K^{R}\circ \mathcal{S}$
 
 | Quantity | Value |
 |---|---|
-| State space $\lvert\mathcal{S}\rvert$ | $2^{512}$ ($D=8$ words of 64 bits) |
+| State space $\lvert\mathcal{S}\rvert$ | $\mathbb{F}_{2^4}^{128}$, i.e. $2^{512}$ (packed in $D=8$ words) |
+| Field modulus | $P(x)=x^4+x^3+x^2+x+1$ (irreducible, not primitive) |
 | Key | 256 bits (classical exhaustive search $2^{256}$, Grover $\approx2^{128}$) |
-| Rounds | 16 (empirical full diffusion at $r=2$; see doc 03 for the margin argument) |
+| Rounds | 16 (empirical full diffusion at $r=2$ with the sponge, $r\approx4$ without; see doc 03) |
 | Message block / nonce | 256 / 256 bits |
 | Tag | 256 bits |
 | KEM (negative control) | $\mathbb{F}_p$, $p=2^{61}-1$ — **broken** |
