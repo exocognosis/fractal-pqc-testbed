@@ -1,18 +1,21 @@
-//! Discrete generalized Baker's map / IFS-style keyed bijection on
-//! `(Z_{2^64})^D` and its exact inverse. Integer-only: every operation is a
-//! bijection of `Z_{2^64}` or of `(Z_{2^64})^2`, so there is no precision loss.
+//! Discrete generalized Baker's map / IFS-style keyed bijection on the
+//! extension-field vector space `F_{2^4}^{16 D}` (bits packed in `[u64; D]`)
+//! and its exact inverse. Every layer is a bijection over `F_{2^4}` or `F_2`,
+//! so there is no precision loss and no integer overflow.
 //!
 //! One round `F_t` (see `docs/01_HARD_PROBLEM.md`):
 //! 1. Sponge perturbation (Feistel half-step): `L ^= G(H(k_p, t, R))`.
 //! 2. Dyadic Baker layer on word pairs with key-dependent stretch `2^{s}`.
-//! 3. Keyed affine layer `w_i <- (w_i + a_i) * m_i mod 2^64`, `m_i` odd.
-//! 4. Coupled cross-dimension chain `w_i += rotl(w_{i-1}, rho)` (cyclic).
+//! 3. `F_{2^4}` S-box/IFS layer, element-wise: `e <- c * (e + a)^{-1}`,
+//!    `c != 0` (the inverse map `e^{14}` is the only nonlinear step).
+//! 4. Coupled cross-dimension chain `w_i ^= rotl(w_{i-1}, rho)` (cyclic).
 //! 5. Half swap `(L, R) <- (R, L)`.
 //!
-//! The Baker layer is GF(2)-linear (a bit permutation). All nonlinearity
-//! comes from the modular add/multiply carries and the SHAKE256 perturbation.
+//! The Baker layer, field multiplication by a constant, field addition and the
+//! coupling chain are all GF(2)-linear. All nonlinearity comes from the
+//! `F_{2^4}` inversion S-box and the SHAKE256 perturbation.
 
-use crate::domain::StateVector;
+use crate::domain::{nibbles_inv, nibbles_mul, StateVector};
 use crate::params::{DST_KEY_SCHEDULE, DST_PERTURB};
 use sha3::digest::{ExtendableOutput, Update, XofReader};
 use sha3::Shake256;
@@ -21,7 +24,9 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 /// Key material for one round.
 #[derive(Clone, Zeroize)]
 pub struct RoundKey<const D: usize> {
+    /// Packed `F_{2^4}` additive constants.
     add: [u64; D],
+    /// Packed nonzero `F_{2^4}` multipliers and their inverses.
     mul: [u64; D],
     mul_inv: [u64; D],
     /// Stretch exponents `s_j in [1, 63]`; only the first `D/2` are used.
@@ -38,14 +43,11 @@ pub struct KeySchedule<const D: usize> {
     rounds: Vec<RoundKey<D>>,
 }
 
-/// Multiplicative inverse of an odd `a` modulo `2^64` (Newton iteration).
-pub fn inv_odd(a: u64) -> u64 {
-    debug_assert!(a & 1 == 1);
-    let mut x = a; // correct to 3 bits
-    for _ in 0..5 {
-        x = x.wrapping_mul(2u64.wrapping_sub(a.wrapping_mul(x)));
-    }
-    x
+/// Maps 16 random nibbles to 16 nonzero `F_{2^4}` elements (`1 + n mod 15`).
+fn nonzero_elements(r: u64) -> u64 {
+    (0..16).fold(0u64, |acc, j| {
+        acc | ((1 + ((r >> (4 * j)) & 0xF) % 15) << (4 * j))
+    })
 }
 
 fn read_u64(r: &mut impl XofReader) -> u64 {
@@ -79,8 +81,8 @@ impl<const D: usize> KeySchedule<D> {
                 *a = read_u64(&mut rd);
             }
             for (m, mi) in rk.mul.iter_mut().zip(rk.mul_inv.iter_mut()) {
-                *m = read_u64(&mut rd) | 1;
-                *mi = inv_odd(*m);
+                *m = nonzero_elements(read_u64(&mut rd));
+                *mi = nibbles_inv(*m);
             }
             for s in rk.stretch.iter_mut().take(D / 2) {
                 *s = 1 + (read_u64(&mut rd) % 63) as u32;
@@ -96,7 +98,7 @@ impl<const D: usize> KeySchedule<D> {
     }
 
     /// RESEARCH ABLATION ONLY: same schedule with the SHAKE256 perturbation
-    /// `G(H(.))` disabled, isolating the Baker + ARX "chaotic" layers. Still an
+    /// `G(H(.))` disabled, isolating the Baker + F_{2^4} S-box + coupling layers. Still an
     /// exact bijection; used to measure how much diffusion the chaotic layers
     /// contribute on their own.
     pub fn new_without_sponge(key: &[u8; 32], rounds: usize) -> Self {
@@ -171,15 +173,15 @@ pub fn round_forward<const D: usize>(ks: &KeySchedule<D>, t: usize, s: &mut Stat
         pair[0] = x;
         pair[1] = y;
     }
-    // 3. affine layer
+    // 3. F_{2^4} S-box / IFS layer: e <- c * (e + a)^{-1}
     for ((wi, a), m) in w.iter_mut().zip(rk.add.iter()).zip(rk.mul.iter()) {
-        *wi = wi.wrapping_add(*a).wrapping_mul(*m);
+        *wi = nibbles_mul(nibbles_inv(*wi ^ a), *m);
     }
-    // 4. coupled chain
+    // 4. coupled chain (field addition)
     for i in 1..D {
-        w[i] = w[i].wrapping_add(w[i - 1].rotate_left(rk.rot));
+        w[i] ^= w[i - 1].rotate_left(rk.rot);
     }
-    w[0] = w[0].wrapping_add(w[D - 1].rotate_left(rk.rot));
+    w[0] ^= w[D - 1].rotate_left(rk.rot);
     // 5. half swap
     w.rotate_left(h);
 }
@@ -192,13 +194,13 @@ pub fn round_inverse<const D: usize>(ks: &KeySchedule<D>, t: usize, s: &mut Stat
     // 5^-1
     w.rotate_right(h);
     // 4^-1
-    w[0] = w[0].wrapping_sub(w[D - 1].rotate_left(rk.rot));
+    w[0] ^= w[D - 1].rotate_left(rk.rot);
     for i in (1..D).rev() {
-        w[i] = w[i].wrapping_sub(w[i - 1].rotate_left(rk.rot));
+        w[i] ^= w[i - 1].rotate_left(rk.rot);
     }
-    // 3^-1
+    // 3^-1: e <- (c^{-1} * e)^{-1} + a
     for ((wi, a), mi) in w.iter_mut().zip(rk.add.iter()).zip(rk.mul_inv.iter()) {
-        *wi = wi.wrapping_mul(*mi).wrapping_sub(*a);
+        *wi = nibbles_inv(nibbles_mul(*wi, *mi)) ^ a;
     }
     // 2^-1
     for (j, pair) in w.chunks_exact_mut(2).enumerate() {
@@ -233,9 +235,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn inv_odd_is_inverse() {
-        for a in [1u64, 3, 0xdead_beef_0000_0001, u64::MAX] {
-            assert_eq!(a.wrapping_mul(inv_odd(a)), 1);
+    fn multipliers_are_nonzero_and_invertible() {
+        for r in [0u64, u64::MAX, 0x0123_4567_89ab_cdef] {
+            let c = nonzero_elements(r);
+            for j in 0..16 {
+                assert_ne!((c >> (4 * j)) & 0xF, 0);
+            }
+            assert_eq!(nibbles_mul(c, nibbles_inv(c)), 0x1111_1111_1111_1111);
         }
     }
 

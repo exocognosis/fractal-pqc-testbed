@@ -3,7 +3,7 @@
 //! **EXPERIMENTAL CRYPTANALYTIC TESTBED — NOT FOR PRODUCTION USE.**
 //!
 //! A memory-safe, integer-only prototype of a discrete chaotic
-//! (generalized Baker's map / IFS-style) permutation over `(Z_{2^64})^D`,
+//! (generalized Baker's map / IFS-style) permutation over `F_{2^4}^{16 D}` (`P(x) = x^4+x^3+x^2+x+1`),
 //! a SHAKE256 trajectory commitment chain, a symmetric authenticated
 //! encryption baseline, and a deliberately *broken* commuting-map
 //! (Chebyshev over `F_p`) KEM used as a negative control.

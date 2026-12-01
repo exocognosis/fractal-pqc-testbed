@@ -28,28 +28,28 @@ pub const KEM_CT_BYTES: usize = 8 + 32;
 pub const SS_BYTES: usize = 32;
 
 /// Key schedule DST.
-pub const DST_KEY_SCHEDULE: &[u8] = b"FPQC-v1/key-schedule";
+pub const DST_KEY_SCHEDULE: &[u8] = b"FPQC-v2/key-schedule";
 /// Per-round sponge perturbation `G(H(.))` DST.
-pub const DST_PERTURB: &[u8] = b"FPQC-v1/perturb";
+pub const DST_PERTURB: &[u8] = b"FPQC-v2/perturb";
 /// Permutation subkey derivation DST.
-pub const DST_DERIVE_PERM: &[u8] = b"FPQC-v1/derive-perm-key";
+pub const DST_DERIVE_PERM: &[u8] = b"FPQC-v2/derive-perm-key";
 /// MAC subkey derivation DST.
-pub const DST_DERIVE_MAC: &[u8] = b"FPQC-v1/derive-mac-key";
+pub const DST_DERIVE_MAC: &[u8] = b"FPQC-v2/derive-mac-key";
 /// Hash-chain initialisation DST.
-pub const DST_CHAIN_INIT: &[u8] = b"FPQC-v1/chain-init";
+pub const DST_CHAIN_INIT: &[u8] = b"FPQC-v2/chain-init";
 /// Hash-chain step DST.
-pub const DST_CHAIN_STEP: &[u8] = b"FPQC-v1/chain-step";
+pub const DST_CHAIN_STEP: &[u8] = b"FPQC-v2/chain-step";
 /// Hash-chain finalisation DST.
-pub const DST_CHAIN_FINAL: &[u8] = b"FPQC-v1/chain-final";
+pub const DST_CHAIN_FINAL: &[u8] = b"FPQC-v2/chain-final";
 /// KEM public-key hash DST.
-pub const DST_KEM_PKHASH: &[u8] = b"FPQC-v1/kem-pk-hash";
+pub const DST_KEM_PKHASH: &[u8] = b"FPQC-v2/kem-pk-hash";
 /// KEM ciphertext hash DST.
-pub const DST_KEM_CTHASH: &[u8] = b"FPQC-v1/kem-ct-hash";
+pub const DST_KEM_CTHASH: &[u8] = b"FPQC-v2/kem-ct-hash";
 /// KEM FO coin derivation DST.
-pub const DST_KEM_COINS: &[u8] = b"FPQC-v1/kem-coins";
+pub const DST_KEM_COINS: &[u8] = b"FPQC-v2/kem-coins";
 /// KEM PKE mask DST.
-pub const DST_KEM_MASK: &[u8] = b"FPQC-v1/kem-mask";
+pub const DST_KEM_MASK: &[u8] = b"FPQC-v2/kem-mask";
 /// KEM shared secret DST.
-pub const DST_KEM_SS: &[u8] = b"FPQC-v1/kem-ss";
+pub const DST_KEM_SS: &[u8] = b"FPQC-v2/kem-ss";
 /// KEM implicit-rejection DST.
-pub const DST_KEM_REJECT: &[u8] = b"FPQC-v1/kem-reject";
+pub const DST_KEM_REJECT: &[u8] = b"FPQC-v2/kem-reject";

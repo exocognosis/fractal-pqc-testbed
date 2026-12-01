@@ -6,7 +6,7 @@
 //! way that affects encryption or decryption.
 
 use crate::bakers_map::{round_forward, KeySchedule};
-use crate::domain::StateVector;
+use crate::domain::{nibbles_inv, nibbles_mul, StateVector};
 use crate::params::D;
 use rand_core::RngCore;
 use sha3::digest::{ExtendableOutput, Update, XofReader};
@@ -184,7 +184,7 @@ pub fn shannon_entropy(bytes: &[u8]) -> f64 {
 }
 
 // ---------------------------------------------------------------------------
-// Reduced-space toy model (D = 2 words of 8 bits => N = 65,536 points)
+// Reduced-space toy model (D = 2 words of 8 bits = 4 F_16 elements => N = 65,536)
 // ---------------------------------------------------------------------------
 
 /// Size of the toy state space.
@@ -198,9 +198,18 @@ struct ToyRound {
     rot: u32,
 }
 
+/// Two random nibbles -> two nonzero `F_{2^4}` elements.
+fn nz(b: u8) -> u8 {
+    (1 + (b & 0xF) % 15) | ((1 + (b >> 4) % 15) << 4)
+}
+
+fn toy_gf(x: u8, a: u8, c: u8) -> u8 {
+    nibbles_mul(nibbles_inv((x ^ a) as u64), c as u64) as u8
+}
+
 fn toy_schedule(key: &[u8; 32], rounds: usize) -> Vec<ToyRound> {
     let mut h = Shake256::default();
-    h.update(b"FPQC-v1/toy-schedule");
+    h.update(b"FPQC-v2/toy-schedule");
     h.update(key);
     let mut rd = h.finalize_xof();
     let mut byte = || {
@@ -218,7 +227,7 @@ fn toy_schedule(key: &[u8; 32], rounds: usize) -> Vec<ToyRound> {
                 sbox,
                 s: 1 + (byte() % 7) as u32,
                 a: [byte(), byte()],
-                m: [byte() | 1, byte() | 1],
+                m: [nz(byte()), nz(byte())],
                 rot: 1 + (byte() % 7) as u32,
             }
         })
@@ -230,10 +239,10 @@ fn toy_round(rk: &ToyRound, l: u8, r: u8) -> (u8, u8) {
     let low = (1u8 << rk.s) - 1;
     let high = u8::MAX << (8 - rk.s);
     let (l, r) = ((l << rk.s) | (r & low), (l & high) | (r >> rk.s));
-    let l = l.wrapping_add(rk.a[0]).wrapping_mul(rk.m[0]);
-    let r = r.wrapping_add(rk.a[1]).wrapping_mul(rk.m[1]);
-    let r = r.wrapping_add(l.rotate_left(rk.rot));
-    let l = l.wrapping_add(r.rotate_left(rk.rot));
+    let l = toy_gf(l, rk.a[0], rk.m[0]);
+    let r = toy_gf(r, rk.a[1], rk.m[1]);
+    let r = r ^ l.rotate_left(rk.rot);
+    let l = l ^ r.rotate_left(rk.rot);
     (r, l)
 }
 

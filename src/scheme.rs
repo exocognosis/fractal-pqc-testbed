@@ -3,7 +3,7 @@
 //! that uses the (broken, negative-control) commuting-map KEM in `kem`.
 
 use crate::bakers_map::{invert, permute, round_forward, KeySchedule};
-use crate::domain::StateVector;
+use crate::domain::{Gf16, StateVector};
 use crate::hash_chain::{verify_tag, TrajectoryChain};
 use crate::kem::{self, KemCiphertext, PublicKey, SecretKey};
 use crate::params::*;
@@ -83,12 +83,32 @@ pub struct Cipher {
     mac_key: [u8; 32],
 }
 
-/// Injective encoding `S_0 = msg || nonce` (words `0..4` and `4..8`).
+/// Algebraic mapper: byte `b` -> two `F_{2^4}` coordinates `(b & 0xF, b >> 4)`
+/// (low nibble first). A bijection `{0,1}^8 -> F_{2^4}^2`.
+pub fn bytes_to_field_elements(bytes: &[u8]) -> Vec<Gf16> {
+    bytes
+        .iter()
+        .flat_map(|b| [b & 0xF, b >> 4])
+        .map(|n| Gf16::new(n).expect("nibble < 16"))
+        .collect()
+}
+
+/// Inverse of [`bytes_to_field_elements`] (length must be even).
+pub fn field_elements_to_bytes(e: &[Gf16]) -> Vec<u8> {
+    e.chunks_exact(2)
+        .map(|p| p[0].value() | (p[1].value() << 4))
+        .collect()
+}
+
+/// Injective trapdoor encoding of `msg || nonce` as the initial coordinate
+/// `S_0 in F_{2^4}^{128}`: message -> elements `0..64`, nonce -> `64..128`.
+/// Every subsequent round is a bijection of this field vector space.
 fn encode(msg: &[u8; MSG_BYTES], nonce: &[u8; NONCE_BYTES]) -> StateVector<D> {
-    let mut buf = Zeroizing::new([0u8; STATE_BYTES]);
-    buf[..MSG_BYTES].copy_from_slice(msg);
-    buf[MSG_BYTES..].copy_from_slice(nonce);
-    StateVector::from_bytes(&buf[..]).expect("fixed length")
+    let mut e = bytes_to_field_elements(msg);
+    e.extend(bytes_to_field_elements(nonce));
+    let s = StateVector::from_field_elements(&e).expect("fixed length");
+    e.zeroize();
+    s
 }
 
 impl Cipher {
@@ -150,12 +170,14 @@ impl Cipher {
     pub fn decrypt(&self, ct: &Ciphertext) -> Result<Zeroizing<[u8; MSG_BYTES]>, Error> {
         let mut s = StateVector::<D>::from_bytes(&ct.body).expect("fixed length");
         invert(&self.schedule, &mut s);
-        let mut buf = Zeroizing::new([0u8; STATE_BYTES]);
-        s.write_bytes(&mut buf[..]);
+        let mut elems = s.to_field_elements();
         let recomputed = self.forward(s);
         let ok = verify_tag(&recomputed.tag, &ct.tag);
         let mut msg = Zeroizing::new([0u8; MSG_BYTES]);
-        msg.copy_from_slice(&buf[..MSG_BYTES]);
+        let mut bytes = field_elements_to_bytes(&elems[..2 * MSG_BYTES]);
+        msg.copy_from_slice(&bytes);
+        bytes.zeroize();
+        elems.zeroize();
         if bool::from(ok) {
             Ok(msg)
         } else {

@@ -146,7 +146,7 @@ fn kat_values() -> (String, String, String, String) {
     let key = SymmetricKey([0x00u8; 32]);
     let c = Cipher::new(&key);
     let ct = c.encrypt_with_nonce(&[0x11u8; 32], &[0x22u8; 32]);
-    let mut rng = ShakeRng::from_seed(b"FPQC-v1/KAT");
+    let mut rng = ShakeRng::from_seed(b"FPQC-v2/KAT");
     let (pk, _sk) = kem::keygen(&mut rng);
     let (kct, ss) = kem::encaps(&pk, &mut rng);
     (
@@ -167,11 +167,11 @@ fn known_answer_tests() {
     assert_eq!(ss, KAT_KEM_SS);
 }
 
-const KAT_SYM_CT: &str = "8add8d409d342b7427612d05b93203e443342106194603f59e2a5644f41a285e0aee8d054f3118b0320aae21c02e893565c213157ae5a6e19ff5eb3a467b97b7bb3505a12b0fc2b9368ac887ebdfc0a48d02355a30dd6d02a3c9d15b26203df2";
-const KAT_KEM_PK: &str = "f0da24c739ddb0058d383d18214c1a0f";
+const KAT_SYM_CT: &str = "6a0ba532a6051a398d5c01ecb1e5a3c2a2b568ead3e370f60cfc9512221549a61a7e8819b5fae73189db5c493b7f0a272523897adc9b349bef3b9f8f11b03fa096a699993c5f7bd83bc2fa8cd9abf9f3b62e020548228ae4706fbc1b54616b54";
+const KAT_KEM_PK: &str = "dee863ee0491491a617670a9d618de04";
 const KAT_KEM_CT: &str =
-    "9c607978452cda08687aaef496973ad63477bbdaa525384f190fffa98c4711024172c85ad260f3b6";
-const KAT_KEM_SS: &str = "7d971d24bdd639f73532afb0d0d14013b981777b2090323682895f8388ac58ab";
+    "d2cf6fca7dde841fdbbceeb4894321987a379c4a911ae5ecbd0c4c71342f582b8aa569714218e5ce";
+const KAT_KEM_SS: &str = "24b9035be6c3d44e5350563ffcc63e6c6df5041fd142b9272037b24a3baaf22c";
 
 #[test]
 fn ablated_schedule_is_still_a_bijection() {
@@ -182,4 +182,17 @@ fn ablated_schedule_is_still_a_bijection() {
     assert_ne!(y, x);
     invert(&ks, &mut y);
     assert_eq!(y, x);
+}
+
+proptest! {
+    /// The byte <-> F_{2^4} mapper is a bijection and agrees with the packed
+    /// little-endian state layout.
+    #[test]
+    fn field_mapper_bijective(bytes in any::<[u8; 64]>()) {
+        use fractal_pqc_testbed::scheme::{bytes_to_field_elements, field_elements_to_bytes};
+        let e = bytes_to_field_elements(&bytes);
+        prop_assert_eq!(field_elements_to_bytes(&e), bytes.to_vec());
+        let s = StateVector::<D>::from_field_elements(&e).unwrap();
+        prop_assert_eq!(s, StateVector::<D>::from_bytes(&bytes).unwrap());
+    }
 }

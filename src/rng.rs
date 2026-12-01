@@ -14,7 +14,7 @@ impl ShakeRng {
     /// Seeds the stream with `seed` (domain-separated).
     pub fn from_seed(seed: &[u8]) -> Self {
         let mut h = Shake256::default();
-        h.update(b"FPQC-v1/shake-rng");
+        h.update(b"FPQC-v2/shake-rng");
         h.update(&(seed.len() as u64).to_le_bytes());
         h.update(seed);
         Self {
