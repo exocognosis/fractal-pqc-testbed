@@ -9,6 +9,7 @@ A memory-safe (`#![forbid(unsafe_code)]`), integer-only Rust prototype of:
 * a **SHAKE256 keyed trajectory commitment chain** that authenticates the whole orbit;
 * a **symmetric authenticated encryption** baseline built from both;
 * a **Chebyshev-over-$\mathbb{F}_p$ commuting-map KEM** with a Fujisaki–Okamoto transform and implicit rejection. It is **broken** (Pohlig–Hellman/Shor) and exists to exercise the KEM plumbing and to illustrate the abelian hidden-subgroup failure mode;
+* a **self-similar group KEM** (Basilica group via Mealy automata / wreath recursion, constant-time depth-12 tree portraits, Anshel–Anshel–Goldfeld commutator exchange, deterministic FO transform with zero decryption failures). Its security is **unproven and suspect** (doc 04 §5);
 * a **statistical evaluation suite**: SAC/avalanche, BIC, entropy, a discrete Lyapunov estimate, reduced-space cycle structure, and a sponge-ablation study.
 
 ## Documentation
@@ -18,13 +19,15 @@ A memory-safe (`#![forbid(unsafe_code)]`), integer-only Rust prototype of:
 | [`docs/01_HARD_PROBLEM.md`](docs/01_HARD_PROBLEM.md) | The PDCTI problem, the round function, IND-CPA/INT-CTXT and FO IND-CCA2 games, asymmetric trapdoor candidates, and why they fail or remain open |
 | [`docs/02_PROTOCOL_SPEC.md`](docs/02_PROTOCOL_SPEC.md) | Byte-level `KeyGen` / `Encrypt` / `Decrypt` / `Encaps` / `Decaps` / `VerifyChain`, plus KAT vectors |
 | [`docs/03_CRYPTANALYSIS_FRAMEWORK.md`](docs/03_CRYPTANALYSIS_FRAMEWORK.md) | Metrics, ablation, toy cycle analysis, Grover / Simon (Kuwakado–Morii) / Shor attack surface |
+| [`docs/04_GROUP_THEORETIC_KEM.md`](docs/04_GROUP_THEORETIC_KEM.md) | Self-similar groups, portraits, the AAG trapdoor, the FO KEM, threat analysis, Schreier-graph and length-attack results |
 
 ## Honest summary of findings
 
 1. **Exact invertibility.** $F_K^{-R}(F_K^R(x)) = x$ for every key and state. This is checked by 1,000-case proptests in both directions, and floating point is banned from the core by a test.
 2. **Diffusion is fast, and it is mostly not "chaos".** Full avalanche (0.500) is reached at $r=2$. The Baker layer, $\mathbb{F}_{2^4}$ constant multiplication and the XOR coupling chain are all GF(2)-linear. Nonlinearity comes only from the $\mathbb{F}_{2^4}$ inversion S-box (degree 3, differential uniformity 4) and SHAKE256. The no-sponge ablation saturates by $r\approx4$, which shows that SAC alone is weak evidence of security.
 3. **No cycle collapse.** The toy-scale bijection has random-permutation cycle statistics, while the fixed-point logistic-map control collapses onto a 225-point attractor.
-4. **No public-key trapdoor yet.** The Baker/IFS trapdoor is *symmetric*. The commuting-map KEM reduces to an abelian DLP and is broken. A hidden-morphism trapdoor IFS remains an open problem (doc 01 §5.2).
+4. **No credible public-key trapdoor yet.** The Baker/IFS trapdoor is *symmetric*. The commuting-map KEM reduces to an abelian DLP and is broken. A hidden-morphism trapdoor IFS remains an open problem (doc 01 §5.2).
+5. **The group-theoretic KEM is exact but not shown secure.** Decapsulation never fails (1,000/1,000 trials), and all 300 sampled ciphertext bit flips are rejected. But the depth-$K$ truncation is a finite 2-group with a faithful $2^K$-dimensional linear representation. Its Schreier graphs are fractal **non-expanders** (the spectral gap tends to 0). Polycyclic-presentation and linear-centralizer attacks remain open threats (doc 04 §5).
 
 ## Architecture
 
@@ -40,9 +43,13 @@ src/
   scheme.rs      byte <-> F_16 coordinate mapper, Cipher (symmetric AE), seal/open hybrid KEM-DEM
   metrics.rs     avalanche/SAC, BIC, entropy, Lyapunov, toy permutation, orbit statistics
   rng.rs         deterministic SHAKE256 RNG for reproducible tests/experiments
+  automata_core.rs  Mealy automata (Grigorchuk, Basilica), CT tree portraits: mul, inverse, conjugation, word evaluation
+  trapdoor.rs       AAG simultaneous-conjugacy setup, non-backtracking CT random walks, shared commutator
+  kem_scheme.rs     deterministic FO KEM with implicit rejection over the commutator exchange
   bin/fractal_cli.rs   `demo` and `analyze`
 benches/crypto_bench.rs Criterion benchmarks
 tests/properties.rs     proptest + avalanche thresholds + exhaustive tamper tests + KATs
+tests/schreier_proof.rs group laws, 1,000-trial KEM correctness, implicit rejection, Schreier graphs, length attack
 ```
 
 Hygiene: `#![forbid(unsafe_code)]`, secrets wrapped in `zeroize` (`ZeroizeOnDrop` / `Zeroizing`), `subtle` for tag/ciphertext comparison and KEM key selection, and a branch-free Chebyshev ladder. "Constant-time" here describes the *structure* of the code. It has not been validated with timing measurements (see doc 03 §7).
@@ -55,6 +62,7 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings
 cargo test --release
 cargo run --release --bin fractal_cli -- demo
 cargo run --release --bin fractal_cli -- analyze            # 10,000 trials, r = 1..=32
+cargo test --release --test schreier_proof -- --nocapture  # Schreier / length-attack tables
 cargo bench                                                 # Criterion
 ```
 
@@ -144,6 +152,12 @@ symmetric/decrypt       time:   [30.146 µs 30.181 µs 30.190 µs]
                         thrpt:  [1.0109 MiB/s 1.0111 MiB/s 1.0123 MiB/s]
 kem/encaps              time:   [2.6791 µs 2.6801 µs 2.6803 µs]
 kem/decaps              time:   [3.8161 µs 3.8161 µs 3.8161 µs]
+group_kem_basilica_K12/keygen
+                        time:   [1.5248 ms 1.5256 ms 1.5288 ms]
+group_kem_basilica_K12/encapsulate
+                        time:   [989.37 µs 993.20 µs 1.0085 ms]
+group_kem_basilica_K12/decapsulate
+                        time:   [1.5584 ms 1.5607 ms 1.5613 ms]
 ```
 
 The cost is dominated by SHAKE256: one call per round in the perturbation layer, and one per state in the commitment chain. Decryption runs the trajectory twice (inverse, then the re-committed forward pass).
