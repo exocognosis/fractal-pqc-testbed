@@ -33,6 +33,10 @@ proptest = "1.12"
 name = "crypto_bench"
 harness = false
 
+[[bench]]
+name = "cryptanalysis_bench"
+harness = false
+
 [profile.release]
 debug = false
 

@@ -118,6 +118,17 @@ impl PublicParams {
             AAG_WALK_LEN,
         ))
     }
+
+    /// Default parameters at a chosen tree depth `K` (research sweeps).
+    pub fn default_at_depth(depth: usize) -> Arc<Self> {
+        Arc::new(Self::derive(
+            b"fractal-pqc-testbed/basilica-aag/v3",
+            depth,
+            AAG_GENS,
+            AAG_GEN_LEN,
+            AAG_WALK_LEN,
+        ))
+    }
 }
 
 /// Alice's secret conjugator `X ∈ ⟨A⟩` and implicit-rejection seed `z`.

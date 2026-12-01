@@ -13,6 +13,7 @@
 
 pub mod automata_core;
 pub mod bakers_map;
+pub mod cryptanalysis;
 pub mod domain;
 pub mod hash_chain;
 pub mod kem;

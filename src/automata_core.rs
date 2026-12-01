@@ -102,7 +102,7 @@ fn swap_children(arr: &mut [u8], depth: usize, v: usize, cond: u8) {
 impl Portrait {
     /// The identity automorphism at depth `K`.
     pub fn identity(depth: usize) -> Self {
-        assert!((1..=20).contains(&depth), "depth must be in 1..=20");
+        assert!(depth <= 20, "depth must be <= 20");
         Self {
             depth,
             bits: vec![0u8; 1 << depth],
@@ -134,6 +134,9 @@ impl Portrait {
     pub fn mul(&self, other: &Self) -> Self {
         assert_eq!(self.depth, other.depth, "depth mismatch");
         let k = self.depth;
+        if k == 0 {
+            return self.clone();
+        }
         let mut f = self.bits.clone();
         for (v, &c) in other
             .bits
@@ -153,6 +156,9 @@ impl Portrait {
     /// Group inverse (constant time): `(g_0, g_1)σ ↦ (g_{σ0}^{-1}, g_{σ1}^{-1})σ`.
     pub fn inverse(&self) -> Self {
         let k = self.depth;
+        if k == 0 {
+            return self.clone();
+        }
         let mut q = self.bits.clone();
         for v in 1..(1usize << (k - 1)) {
             let c = q[v];
@@ -200,6 +206,48 @@ impl Portrait {
     pub fn truncate(&self, k: usize) -> Self {
         let mut p = Self::identity(k);
         p.bits.copy_from_slice(&self.bits[..1 << k]);
+        p
+    }
+
+    /// Root permutation bit (`true` = children swapped).
+    pub fn root_bit(&self) -> u8 {
+        self.bits[1]
+    }
+
+    /// The section `g|_c` at input child `c ∈ {0,1}`: the depth-`(K−1)`
+    /// automorphism acting on the subtree below the root's child `c`, so that
+    /// `g = (g|_0, g|_1)·σ` is the wreath decomposition.
+    pub fn section(&self, c: usize) -> Portrait {
+        debug_assert!(self.depth >= 1);
+        let k = self.depth - 1;
+        let mut s = Self::identity(k);
+        // Heap subtree rooted at vertex (2+c), copied level by level.
+        let mut src = 2 + c; // level 1 root of the subtree
+        let mut dst = 1; // level 0 of the section
+        for _ in 0..k {
+            let w = dst; // number of vertices at this level
+            s.bits[dst..dst + w].copy_from_slice(&self.bits[src..src + w]);
+            src *= 2;
+            dst *= 2;
+        }
+        s
+    }
+
+    /// Reassembles `g = (s0, s1)·root` from its root bit and sections.
+    pub fn join(root: u8, s0: &Portrait, s1: &Portrait) -> Portrait {
+        assert_eq!(s0.depth, s1.depth, "section depth mismatch");
+        let mut p = Self::identity(s0.depth + 1);
+        p.bits[1] = root & 1;
+        for (c, s) in [s0, s1].into_iter().enumerate() {
+            let mut src = 1;
+            let mut dst = 2 + c;
+            for _ in 0..s0.depth {
+                let w = src;
+                p.bits[dst..dst + w].copy_from_slice(&s.bits[src..src + w]);
+                src *= 2;
+                dst *= 2;
+            }
+        }
         p
     }
 
@@ -424,5 +472,26 @@ mod tests {
         let bas = MealyAutomaton::basilica();
         let b = Portrait::from_automaton(&bas, 2, 9);
         assert_eq!(Portrait::from_bytes(&b.to_bytes(), 9).unwrap(), b);
+    }
+
+    #[test]
+    fn section_join_roundtrip_and_wreath_formula() {
+        let g = MealyAutomaton::grigorchuk();
+        let k = 9;
+        let a = Portrait::from_automaton(&g, 1, k);
+        let b = Portrait::from_automaton(&g, 2, k);
+        let p = a.mul(&b).mul(&a.inverse());
+        // g = (g|0, g|1) σ, reassembled exactly.
+        assert_eq!(
+            Portrait::join(p.root_bit(), &p.section(0), &p.section(1)),
+            p
+        );
+        // Composition via sections: (p∘q)|c = p|{q.root(c)} ∘ q|c, root = p.root ⊕ q.root.
+        let q = b.mul(&a);
+        let pq = p.mul(&q);
+        let qr = q.root_bit() as usize;
+        let s0 = p.section(qr).mul(&q.section(0));
+        let s1 = p.section(1 - qr).mul(&q.section(1));
+        assert_eq!(Portrait::join(p.root_bit() ^ q.root_bit(), &s0, &s1), pq);
     }
 }
