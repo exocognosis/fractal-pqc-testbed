@@ -135,8 +135,14 @@ impl Portrait {
         assert_eq!(self.depth, other.depth, "depth mismatch");
         let k = self.depth;
         let mut f = self.bits.clone();
-        for v in 1..(1usize << (k - 1)) {
-            swap_children(&mut f, k, v, other.bits[v]);
+        for (v, &c) in other
+            .bits
+            .iter()
+            .enumerate()
+            .take(1usize << (k - 1))
+            .skip(1)
+        {
+            swap_children(&mut f, k, v, c);
         }
         for (fv, gv) in f.iter_mut().zip(other.bits.iter()) {
             *fv ^= gv;
